@@ -19,6 +19,7 @@ func TestBuildPodWithServicesAndOptions(t *testing.T) {
 		"node_selector":  "node.nokiy.net/name=worker-1",
 		"run_as_non_root": "true",
 		"run_as_user":    "1000",
+		"host_users":     "false",
 	}, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -51,6 +52,9 @@ func TestBuildPodWithServicesAndOptions(t *testing.T) {
 	}
 	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
 		t.Fatalf("expected automountServiceAccountToken=false")
+	}
+	if pod.Spec.HostUsers == nil || *pod.Spec.HostUsers {
+		t.Fatalf("expected hostUsers=false, got %v", pod.Spec.HostUsers)
 	}
 	if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName != "openshell-worker" {
 		t.Fatalf("unexpected runtimeClassName: %v", pod.Spec.RuntimeClassName)

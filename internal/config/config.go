@@ -34,6 +34,7 @@ type Defaults struct {
 	RunAsUser             *int64
 	RunAsGroup            *int64
 	FSGroup               *int64
+	HostUsers             *bool
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
@@ -78,6 +79,7 @@ type PodConfig struct {
 	RunAsUser             *int64
 	RunAsGroup            *int64
 	FSGroup               *int64
+	HostUsers             *bool
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
@@ -183,6 +185,12 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 				return PodConfig{}, fmt.Errorf("invalid allow_cap_add %q", v)
 			}
 			merged.AllowCapAdd = b
+		case "host_users":
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return PodConfig{}, fmt.Errorf("invalid host_users %q", v)
+			}
+			merged.HostUsers = &b
 		}
 	}
 
@@ -245,6 +253,7 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 		RunAsUser:             merged.RunAsUser,
 		RunAsGroup:            merged.RunAsGroup,
 		FSGroup:               merged.FSGroup,
+		HostUsers:             merged.HostUsers,
 		AllowPrivEscalation:   merged.AllowPrivEscalation,
 		AutomountSAToken:      merged.AutomountSAToken,
 		AllowCapAdd:           merged.AllowCapAdd,

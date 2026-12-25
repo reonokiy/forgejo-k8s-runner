@@ -134,6 +134,7 @@ func BuildPod(in PodBuildInput) (*corev1.Pod, error) {
 			ServiceAccountName:           in.Config.ServiceAccount,
 			AutomountServiceAccountToken: &automount,
 			EnableServiceLinks:           &enableServiceLinks,
+			HostUsers:                    in.Config.HostUsers,
 			ImagePullSecrets:             pullSecrets,
 			NodeSelector:                 in.Config.NodeSelector,
 			SecurityContext:              podSec,

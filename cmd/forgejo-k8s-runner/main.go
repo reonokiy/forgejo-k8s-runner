@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,7 @@ func main() {
 		cpuLim     = flag.String("cpu-limit", envOr("FJR_CPU_LIMIT", defaults.CPULimit), "Default CPU limit")
 		memReq     = flag.String("memory-request", envOr("FJR_MEMORY_REQUEST", defaults.MemoryRequest), "Default memory request")
 		memLim     = flag.String("memory-limit", envOr("FJR_MEMORY_LIMIT", defaults.MemoryLimit), "Default memory limit")
+		hostUsers  = flag.String("host-users", envOr("FJR_HOST_USERS", ""), "Optional PodSpec.hostUsers setting (true/false; empty leaves unset)")
 		instanceID = flag.String("instance-id", envOr("HOSTNAME", "forgejo-k8s-runner"), "Instance identifier added as a pod label")
 	)
 	flag.Parse()
@@ -50,6 +52,14 @@ func main() {
 	defaults.CPULimit = *cpuLim
 	defaults.MemoryRequest = *memReq
 	defaults.MemoryLimit = *memLim
+	if raw := strings.TrimSpace(*hostUsers); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			logger.Error("invalid --host-users value", "value", raw, "err", err)
+			os.Exit(1)
+		}
+		defaults.HostUsers = &b
+	}
 
 	restCfg, err := buildRESTConfig(*kubeconfig)
 	if err != nil {
