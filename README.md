@@ -51,11 +51,56 @@ Server-wide defaults can be set via CLI flags (`--namespace`, `--cpu-limit`, etc
 | `automount_service_account_token` | `false` | Whether to mount a Kubernetes SA token in job Pods |
 | `allow_cap_add` | `false` | Whether to honor `cap_add` from `CreateRequest` |
 
+## AWS EC2 Bare-VM Plugin (`forgejo-aws-runner` + `forgejo-vm-agent`)
+
+In addition to the Kubernetes Pod backend, this repository ships a standalone AWS EC2 bare-VM plugin (`cmd/forgejo-aws-runner`) and an ephemeral VM agent (`cmd/forgejo-vm-agent`):
+
+```text
+Forgejo Runner ──(Unix socket / plugin.v1alpha)──▶ forgejo-aws-runner
+                                                       ▲
+                                                       │ mTLS + reverse yamux tunnel
+                                                       │ (EC2 dials back; zero inbound SG rules)
+                                                       │
+                                                 Ephemeral AWS EC2 VM
+                                                 ├── forgejo-vm-agent (direct bare-VM exec, no Docker wrapper)
+                                                 └── systemd WatchdogSec + FailureAction=poweroff-force
+                                                       └── EC2 InstanceInitiatedShutdownBehavior=terminate
+```
+
+### Fail-Closed Lease Watchdog (Anti-Leak / Anti-Billing)
+- **Renewable Lease Lock**: Every EC2 VM boots with an ephemeral mTLS client certificate and dials back to `forgejo-aws-runner`. The controller renews the VM's lease periodically (default every `20s`, TTL `90s`). `forgejo-vm-agent` only feeds `systemd` (`WATCHDOG=1`) while renewals succeed.
+- **Automatic Self-Destruct**: If the controller crashes, loses connectivity, or `forgejo-vm-agent` itself crashes/OOMs, `systemd` triggers `FailureAction=poweroff-force` after `WatchdogSec`, and EC2 (`InstanceInitiatedShutdownBehavior=terminate`) automatically terminates the instance.
+- **Hard Upper Bound + Reaper**: An independent OS-level `systemd-run` timer enforces `max_lifetime`, and `forgejo-aws-runner` periodically reaps any tagged orphan instances past `ForgejoExpiresAt`.
+- **Bare-VM Execution**: Jobs execute directly on the VM (no nested Docker); workflow `services:` blocks are explicitly rejected (`InvalidArgument`).
+
+### AWS Configuration (`backend_options` / `FJR_AWS_*`)
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `region` | AWS SDK default | AWS region |
+| `ami` / `default_ami` | `""` | Target AMI ID (workflow `image` starting with `ami-` or matching `ami_map` is also resolved) |
+| `ami_map` | `""` | Comma-separated `alias=ami-id` mappings |
+| `instance_type` | `t3.medium` | EC2 instance type (Graviton families auto-infer `aarch64`) |
+| `subnet_id` | `""` | Target VPC subnet ID |
+| `security_group_ids` | `""` | Comma-separated security group IDs (outbound only) |
+| `iam_instance_profile` | `""` | Optional IAM instance profile name |
+| `spot` | `false` | Use one-time Spot instances |
+| `root_volume_size_gb` / `root_volume_type` | AMI default / `gp3` | Optional root EBS volume override |
+| `agent_url` / `agent_sha256` | `""` | Optional URL (+ SHA256) to fetch `forgejo-vm-agent` at boot if not pre-baked into the AMI |
+| `startup_timeout` | `5m` | Max wait time for EC2 boot & agent dial-back |
+| `lease_ttl` / `lease_renew_interval` | `90s` / `20s` | Fail-closed watchdog lease TTL and renewal heartbeat interval |
+| `max_lifetime` | `6h` | Hard upper limit on VM lifetime regardless of renewals |
+| `os` / `arch` | `Linux` / inferred | Target VM OS (`Linux` or `Windows`) and arch (`x86_64` / `aarch64`); Windows uses `<powershell>` user-data, `shutdown.exe /s /t 0 /f` fail-closed watchdog, and `C:\forgejo-runner\*` paths |
+| `tags` | `""` | Comma-separated `key=value` extra EC2 tags |
+
 ## Development
 
 ```bash
 go test -race ./...
 go build ./cmd/forgejo-k8s-runner
+go build ./cmd/forgejo-aws-runner
+go build ./cmd/forgejo-vm-agent
+GOOS=windows GOARCH=amd64 go build -o forgejo-vm-agent.exe ./cmd/forgejo-vm-agent
 ```
 
 Example Kubernetes deployment manifests live under [`deploy/kubernetes/`](deploy/kubernetes/runner.yaml).
