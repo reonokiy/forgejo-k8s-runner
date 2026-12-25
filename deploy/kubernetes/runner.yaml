@@ -100,18 +100,17 @@ data:
       capacity: 4
       timeout: 3h
       labels:
-        - "k8s-ubuntu:plugin:k8s:ubuntu-24.04"
-        - "k8s-golang:plugin:k8s:golang-1.27"
-    container:
-      plugins:
-        k8s:
-          address: unix:///run/forgejo-runner/k8s-plugin.sock
-          options:
-            namespace: forgejo-ci-jobs
-            cpu_request: "250m"
-            cpu_limit: "2"
-            memory_request: "512Mi"
-            memory_limit: "4Gi"
+        - "k8s-ubuntu:k8s:docker.io/library/ubuntu:24.04"
+        - "k8s-golang:k8s:docker.io/library/golang:1.27"
+    plugins:
+      k8s:
+        address: unix:///run/forgejo-runner/k8s-plugin.sock
+        options:
+          namespace: forgejo-ci-jobs
+          cpu_request: "250m"
+          cpu_limit: "2"
+          memory_request: "512Mi"
+          memory_limit: "4Gi"
 ---
 apiVersion: apps/v1
 kind: Deployment

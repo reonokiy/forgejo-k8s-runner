@@ -33,6 +33,7 @@ type PodBuildInput struct {
 	InstanceID string
 	JobName    string
 	Image      string
+	LabelArg   string
 	CapAdd     []string
 	CapDrop    []string
 	Services   []*pluginv1alpha.ServiceContainer
@@ -44,6 +45,9 @@ type PodBuildInput struct {
 // they are reachable via localhost on their declared ports without DinD.
 func BuildPod(in PodBuildInput) (*corev1.Pod, error) {
 	image := strings.TrimSpace(in.Image)
+	if image == "" {
+		image = strings.TrimSpace(in.LabelArg)
+	}
 	if image == "" {
 		image = in.Config.DefaultImage
 	}

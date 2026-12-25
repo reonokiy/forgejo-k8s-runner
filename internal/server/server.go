@@ -125,6 +125,7 @@ func (s *Server) Create(_ context.Context, req *pluginv1alpha.CreateRequest) (*p
 		InstanceID: s.instanceID,
 		JobName:    req.GetName(),
 		Image:      req.GetImage(),
+		LabelArg:   req.GetLabelArg(),
 		CapAdd:     req.GetCapAdd(),
 		CapDrop:    req.GetCapDrop(),
 		Services:   req.GetServices(),
