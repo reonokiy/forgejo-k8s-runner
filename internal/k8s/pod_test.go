@@ -1,0 +1,91 @@
+package k8s
+
+import (
+	"testing"
+	"time"
+
+	"github.com/reonokiy/forgejo-k8s-runner/internal/config"
+	pluginv1alpha "github.com/reonokiy/forgejo-k8s-runner/proto/v1alpha"
+	corev1 "k8s.io/api/core/v1"
+)
+
+func TestBuildPodWithServicesAndOptions(t *testing.T) {
+	defaults := config.NewDefaults()
+	cfg, err := defaults.Resolve(map[string]string{
+		"namespace":      "ci-jobs",
+		"cpu_limit":      "4",
+		"memory_limit":   "8Gi",
+		"runtime_class":  "openshell-worker",
+		"node_selector":  "node.nokiy.net/name=worker-1",
+		"run_as_non_root": "true",
+		"run_as_user":    "1000",
+	}, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	pod, err := BuildPod(PodBuildInput{
+		EnvID:      "fjr-0123456789abcdef",
+		InstanceID: "runner-1",
+		JobName:    "Build & Test (Go 1.27)",
+		Image:      "golang:1.27",
+		Services: []*pluginv1alpha.ServiceContainer{
+			{
+				Name:  "postgres",
+				Image: "postgres:18",
+				Env:   map[string]string{"POSTGRES_DB": "test"},
+				Ports: []string{"5432:5432"},
+			},
+		},
+		Config: cfg,
+	})
+	if err != nil {
+		t.Fatalf("BuildPod: %v", err)
+	}
+
+	if pod.Namespace != "ci-jobs" {
+		t.Fatalf("namespace = %q, want ci-jobs", pod.Namespace)
+	}
+	if len(pod.Name) > 63 {
+		t.Fatalf("pod name too long (%d): %q", len(pod.Name), pod.Name)
+	}
+	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
+		t.Fatalf("expected automountServiceAccountToken=false")
+	}
+	if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName != "openshell-worker" {
+		t.Fatalf("unexpected runtimeClassName: %v", pod.Spec.RuntimeClassName)
+	}
+	if pod.Spec.ActiveDeadlineSeconds == nil || *pod.Spec.ActiveDeadlineSeconds != 1800 {
+		t.Fatalf("activeDeadlineSeconds = %v, want 1800", pod.Spec.ActiveDeadlineSeconds)
+	}
+	if len(pod.Spec.Containers) != 2 {
+		t.Fatalf("containers = %d, want 2", len(pod.Spec.Containers))
+	}
+	svc := pod.Spec.Containers[1]
+	if svc.Name != "svc-postgres" || len(svc.Ports) != 1 || svc.Ports[0].ContainerPort != 5432 || svc.Ports[0].Protocol != corev1.ProtocolTCP {
+		t.Fatalf("unexpected service container: %+v", svc)
+	}
+}
+
+func TestBuildWrappedCommandAndParseEnv(t *testing.T) {
+	argv := BuildWrappedCommand("/workspace/repo", map[string]string{
+		"FOO":   "bar'baz",
+		"EMPTY": "",
+		"1BAD":  "ignored",
+	}, []string{"go", "test", "./..."})
+
+	if len(argv) != 7 || argv[0] != "/bin/sh" || argv[1] != "-c" || argv[3] != "_" {
+		t.Fatalf("unexpected wrapped argv: %#v", argv)
+	}
+	if argv[4] != "go" || argv[5] != "test" || argv[6] != "./..." {
+		t.Fatalf("command args altered: %#v", argv[4:])
+	}
+
+	parsed := ParseEnvOutput([]byte("PATH=/usr/bin\x00HOME=/root\x00MULTI=line1\nline2\x00PWD=/workspace\x00"))
+	if parsed["PATH"] != "/usr/bin" || parsed["MULTI"] != "line1\nline2" {
+		t.Fatalf("unexpected parsed env: %#v", parsed)
+	}
+	if _, hasPWD := parsed["PWD"]; hasPWD {
+		t.Fatalf("expected PWD to be stripped")
+	}
+}
