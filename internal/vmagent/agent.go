@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -104,15 +105,16 @@ func (a *Agent) handleExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Workdir != "" {
-		if err := os.MkdirAll(req.Workdir, 0o755); err != nil {
-			http.Error(w, fmt.Sprintf("mkdir workdir %q: %v", req.Workdir, err), http.StatusInternalServerError)
+	workdir := resolveWorkdir(req.Workdir, req.Env)
+	if workdir != "" {
+		if err := os.MkdirAll(workdir, 0o755); err != nil {
+			http.Error(w, fmt.Sprintf("mkdir workdir %q: %v", workdir, err), http.StatusInternalServerError)
 			return
 		}
 	}
 
 	cmd := exec.Command(req.Command[0], req.Command[1:]...)
-	cmd.Dir = req.Workdir
+	cmd.Dir = workdir
 	cmd.Env = mergeEnv(os.Environ(), req.Env)
 	if err := configureProc(cmd, req.User); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -263,6 +265,30 @@ func (w *frameStreamWriter) Write(p []byte) (int, error) {
 		p = p[n:]
 	}
 	return total, nil
+}
+
+func resolveWorkdir(workdir string, env map[string]string) string {
+	if workdir == "" || filepath.IsAbs(workdir) {
+		return workdir
+	}
+	for _, target := range []string{"GITHUB_WORKSPACE", "FORGEJO_WORKSPACE"} {
+		if base := strings.TrimSpace(lookupEnvCaseInsensitive(env, target)); base != "" {
+			return filepath.Join(base, workdir)
+		}
+	}
+	return workdir
+}
+
+func lookupEnvCaseInsensitive(env map[string]string, key string) string {
+	if v, ok := env[key]; ok {
+		return v
+	}
+	for k, v := range env {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
 }
 
 func mergeEnv(base []string, overrides map[string]string) []string {

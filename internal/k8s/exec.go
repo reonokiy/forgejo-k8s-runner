@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"sort"
 	"strings"
 
@@ -186,11 +187,28 @@ func (e *SPDYExecutor) ReadImageEnv(ctx context.Context, namespace, pod, contain
 	return ParseEnvOutput(stdout.Bytes()), nil
 }
 
+// ResolveWorkdir resolves a relative workdir (such as workflow `working-directory: web`)
+// against GITHUB_WORKSPACE (or FORGEJO_WORKSPACE) when present. Upstream forgejo-runner's
+// plugin adapter passes step/defaults relative working-directory values verbatim, whereas
+// the container's default WorkingDir is RootPath (/workspace), not the checked-out repo dir.
+func ResolveWorkdir(workdir string, env map[string]string) string {
+	if workdir == "" || strings.HasPrefix(workdir, "/") {
+		return workdir
+	}
+	for _, key := range []string{"GITHUB_WORKSPACE", "FORGEJO_WORKSPACE"} {
+		if base := strings.TrimSpace(env[key]); base != "" {
+			return path.Join(base, workdir)
+		}
+	}
+	return workdir
+}
+
 // BuildWrappedCommand constructs a POSIX /bin/sh invocation that sets working directory,
 // exports environment variables safely, and execs the target argv with zero shell expansion.
 func BuildWrappedCommand(workdir string, env map[string]string, command []string) []string {
 	var script strings.Builder
 
+	workdir = ResolveWorkdir(workdir, env)
 	if workdir != "" {
 		script.WriteString("mkdir -p ")
 		script.WriteString(ShellQuote(workdir))

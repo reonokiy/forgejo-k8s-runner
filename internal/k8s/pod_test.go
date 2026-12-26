@@ -103,6 +103,74 @@ func TestBuildWrappedCommandAndParseEnv(t *testing.T) {
 	}
 }
 
+func TestResolveWorkdirAndBuildWrappedCommandRelative(t *testing.T) {
+	tests := []struct {
+		name    string
+		workdir string
+		env     map[string]string
+		want    string
+	}{
+		{
+			name:    "relative against GITHUB_WORKSPACE",
+			workdir: "web",
+			env:     map[string]string{"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov"},
+			want:    "/workspace/reonokiy/skymov/web",
+		},
+		{
+			name:    "dot-relative nested path",
+			workdir: "./packages/web/",
+			env:     map[string]string{"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov"},
+			want:    "/workspace/reonokiy/skymov/packages/web",
+		},
+		{
+			name:    "dot workdir resolves to workspace",
+			workdir: ".",
+			env:     map[string]string{"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov"},
+			want:    "/workspace/reonokiy/skymov",
+		},
+		{
+			name:    "fallback to FORGEJO_WORKSPACE",
+			workdir: "web",
+			env:     map[string]string{"FORGEJO_WORKSPACE": "/workspace/org/repo"},
+			want:    "/workspace/org/repo/web",
+		},
+		{
+			name:    "absolute workdir preserved",
+			workdir: "/tmp/custom",
+			env:     map[string]string{"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov"},
+			want:    "/tmp/custom",
+		},
+		{
+			name:    "relative without workspace env unchanged",
+			workdir: "web",
+			env:     map[string]string{"FOO": "bar"},
+			want:    "web",
+		},
+		{
+			name:    "empty workdir stays empty",
+			workdir: "",
+			env:     map[string]string{"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov"},
+			want:    "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ResolveWorkdir(tc.workdir, tc.env); got != tc.want {
+				t.Fatalf("ResolveWorkdir(%q) = %q, want %q", tc.workdir, got, tc.want)
+			}
+		})
+	}
+
+	argv := BuildWrappedCommand("web", map[string]string{
+		"GITHUB_WORKSPACE": "/workspace/reonokiy/skymov",
+	}, []string{"pnpm", "build"})
+	wantPrefix := "mkdir -p '/workspace/reonokiy/skymov/web' && cd '/workspace/reonokiy/skymov/web' && "
+	if !strings.HasPrefix(argv[2], wantPrefix) {
+		t.Fatalf("wrapped script = %q, want prefix %q", argv[2], wantPrefix)
+	}
+}
+
 func TestBuildPodWithBuildKitConnector(t *testing.T) {
 	defaults := config.NewDefaults()
 	cfg, err := defaults.Resolve(map[string]string{

@@ -199,6 +199,28 @@ func TestReverseMTLSTunnelExecAndCopy(t *testing.T) {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}
 
+	// Relative workdir resolves against GITHUB_WORKSPACE
+	subDir := filepath.Join(tmpDir, "web")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll subDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "marker.txt"), []byte("in-web\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile marker: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code, err = client.Exec(ctx, ExecRequest{
+		Command: []string{"/bin/sh", "-c", "cat marker.txt"},
+		Env:     map[string]string{"GITHUB_WORKSPACE": tmpDir},
+		Workdir: "web",
+	}, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("Exec relative workdir: %v", err)
+	}
+	if code != 0 || strings.TrimSpace(stdout.String()) != "in-web" {
+		t.Fatalf("relative workdir exec: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
 	// Non-zero exit code
 	code, err = client.Exec(ctx, ExecRequest{
 		Command: []string{"/bin/sh", "-c", "exit 42"},
