@@ -216,3 +216,45 @@ func TestBuildPodWithDefaultCapAdd(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildPodWithNixCache(t *testing.T) {
+	defaults := config.NewDefaults()
+	cfg, err := defaults.Resolve(map[string]string{
+		"nix_substituters":        "http://ncps.nix-cache.svc.cluster.local:8501, http://attic.nix-cache.svc.cluster.local:8080/main",
+		"nix_trusted_public_keys": "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=, nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=",
+	}, 0)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	pod, err := BuildPod(PodBuildInput{
+		EnvID:   "fjr-nix01",
+		JobName: "nix-build",
+		Image:   "nixos/nix:latest",
+		Config:  cfg,
+	})
+	if err != nil {
+		t.Fatalf("BuildPod: %v", err)
+	}
+
+	job := pod.Spec.Containers[0]
+	envMap := make(map[string]string, len(job.Env))
+	for _, e := range job.Env {
+		envMap[e.Name] = e.Value
+	}
+	if got := envMap["NIX_USER_CONF_FILES"]; got != "/workspace/.nix/nix.conf" {
+		t.Fatalf("NIX_USER_CONF_FILES = %q, want /workspace/.nix/nix.conf", got)
+	}
+
+	script := job.Command[2]
+	for _, substr := range []string{
+		"/workspace/.nix",
+		"/workspace/.nix/nix.conf",
+		"extra-substituters = http://ncps.nix-cache.svc.cluster.local:8501 http://attic.nix-cache.svc.cluster.local:8080/main",
+		"extra-trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=",
+	} {
+		if !strings.Contains(script, substr) {
+			t.Errorf("startup script missing %q:\n%s", substr, script)
+		}
+	}
+}

@@ -41,6 +41,8 @@ type Defaults struct {
 	DefaultCapAdd         []string
 	BuildKitHost          string
 	BuildxBuilderName     string
+	NixSubstituters       []string
+	NixTrustedPublicKeys  []string
 }
 
 // NewDefaults returns opinionated, Kubernetes-native defaults suitable for restricted clusters.
@@ -90,6 +92,8 @@ type PodConfig struct {
 	DefaultCapAdd         []string
 	BuildKitHost          string
 	BuildxBuilderName     string
+	NixSubstituters       []string
+	NixTrustedPublicKeys  []string
 }
 
 // Resolve merges Defaults with per-label backend_options and an optional environment timeout.
@@ -101,6 +105,12 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 	}
 	if len(d.DefaultCapAdd) > 0 {
 		merged.DefaultCapAdd = append([]string(nil), d.DefaultCapAdd...)
+	}
+	if len(d.NixSubstituters) > 0 {
+		merged.NixSubstituters = append([]string(nil), d.NixSubstituters...)
+	}
+	if len(d.NixTrustedPublicKeys) > 0 {
+		merged.NixTrustedPublicKeys = append([]string(nil), d.NixTrustedPublicKeys...)
 	}
 
 	for k, v := range opts {
@@ -209,6 +219,10 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 			if v != "" {
 				merged.BuildxBuilderName = v
 			}
+		case "nix_substituters":
+			merged.NixSubstituters = splitCSV(v)
+		case "nix_trusted_public_keys":
+			merged.NixTrustedPublicKeys = splitCSV(v)
 		}
 	}
 
@@ -278,6 +292,8 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 		DefaultCapAdd:         merged.DefaultCapAdd,
 		BuildKitHost:          merged.BuildKitHost,
 		BuildxBuilderName:     merged.BuildxBuilderName,
+		NixSubstituters:       merged.NixSubstituters,
+		NixTrustedPublicKeys:  merged.NixTrustedPublicKeys,
 	}, nil
 }
 

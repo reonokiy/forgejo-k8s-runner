@@ -39,8 +39,10 @@ func main() {
 		memLim     = flag.String("memory-limit", envOr("FJR_MEMORY_LIMIT", defaults.MemoryLimit), "Default memory limit")
 		hostUsers     = flag.String("host-users", envOr("FJR_HOST_USERS", ""), "Optional PodSpec.hostUsers setting (true/false; empty leaves unset)")
 		defaultCapAdd = flag.String("default-cap-add", envOr("FJR_DEFAULT_CAP_ADD", ""), "Comma-separated Linux capabilities to add to job containers after dropping ALL (e.g. CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID)")
-		buildkitHost  = flag.String("buildkit-host", envOr("FJR_BUILDKIT_HOST", ""), "Default remote BuildKit endpoint injected into job pods (e.g. tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234)")
-		instanceID    = flag.String("instance-id", envOr("HOSTNAME", "forgejo-k8s-runner"), "Instance identifier added as a pod label")
+		buildkitHost     = flag.String("buildkit-host", envOr("FJR_BUILDKIT_HOST", ""), "Default remote BuildKit endpoint injected into job pods (e.g. tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234)")
+		nixSubstituters  = flag.String("nix-substituters", envOr("FJR_NIX_SUBSTITUTERS", ""), "Comma-separated Nix binary cache substituters injected into job pods via NIX_USER_CONF_FILES")
+		nixTrustedKeys   = flag.String("nix-trusted-public-keys", envOr("FJR_NIX_TRUSTED_PUBLIC_KEYS", ""), "Comma-separated Nix trusted public keys injected alongside --nix-substituters")
+		instanceID       = flag.String("instance-id", envOr("HOSTNAME", "forgejo-k8s-runner"), "Instance identifier added as a pod label")
 	)
 	flag.Parse()
 
@@ -55,6 +57,16 @@ func main() {
 	defaults.MemoryRequest = *memReq
 	defaults.MemoryLimit = *memLim
 	defaults.BuildKitHost = strings.TrimSpace(*buildkitHost)
+	for _, part := range strings.Split(*nixSubstituters, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			defaults.NixSubstituters = append(defaults.NixSubstituters, part)
+		}
+	}
+	for _, part := range strings.Split(*nixTrustedKeys, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			defaults.NixTrustedPublicKeys = append(defaults.NixTrustedPublicKeys, part)
+		}
+	}
 	if raw := strings.TrimSpace(*defaultCapAdd); raw != "" {
 		for _, part := range strings.Split(raw, ",") {
 			if part = strings.TrimSpace(part); part != "" {

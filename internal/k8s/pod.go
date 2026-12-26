@@ -26,6 +26,7 @@ const (
 	ActPath          = "/workspace/.act"
 	ToolCachePath    = "/workspace/.toolcache"
 	DockerConfigPath = "/workspace/.docker"
+	NixConfigPath    = "/workspace/.nix"
 	TempPath         = "/tmp"
 )
 
@@ -78,10 +79,15 @@ func BuildPod(in PodBuildInput) (*corev1.Pod, error) {
 	if err != nil {
 		return nil, err
 	}
+	nixEnv, nixInitCmd := nixCacheContainerSetup(in.Config.NixSubstituters, in.Config.NixTrustedPublicKeys)
+	jobEnv = append(jobEnv, nixEnv...)
 
 	startupScript := fmt.Sprintf("mkdir -p %s %s %s", RootPath, ActPath, ToolCachePath)
 	if buildkitInitCmd != "" {
 		startupScript += " && " + buildkitInitCmd
+	}
+	if nixInitCmd != "" {
+		startupScript += " && " + nixInitCmd
 	}
 	startupScript += " && trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
 
@@ -427,4 +433,48 @@ func buildKitContainerSetup(buildkitHost, builderName string) ([]corev1.EnvVar, 
 		ShellQuote(currentFile),
 	)
 	return env, initCmd, nil
+}
+
+// nixCacheContainerSetup returns env vars and a POSIX /bin/sh snippet that
+// writes a writable Nix user config file containing extra-substituters and
+// extra-trusted-public-keys and points NIX_USER_CONF_FILES to it.
+// Using NIX_USER_CONF_FILES avoids clobbering workflow-defined NIX_CONFIG vars
+// while automatically accelerating any Nix invocation inside the job pod.
+func nixCacheContainerSetup(substituters, trustedKeys []string) ([]corev1.EnvVar, string) {
+	subs := compactTrimmed(substituters)
+	keys := compactTrimmed(trustedKeys)
+	if len(subs) == 0 && len(keys) == 0 {
+		return nil, ""
+	}
+
+	var lines []string
+	if len(subs) > 0 {
+		lines = append(lines, "extra-substituters = "+strings.Join(subs, " "))
+	}
+	if len(keys) > 0 {
+		lines = append(lines, "extra-trusted-public-keys = "+strings.Join(keys, " "))
+	}
+	confContent := strings.Join(lines, "\n")
+	confFile := NixConfigPath + "/nix.conf"
+
+	env := []corev1.EnvVar{
+		{Name: "NIX_USER_CONF_FILES", Value: confFile},
+	}
+	initCmd := fmt.Sprintf(
+		"mkdir -p %s && printf '%%s\\n' %s > %s",
+		ShellQuote(NixConfigPath),
+		ShellQuote(confContent),
+		ShellQuote(confFile),
+	)
+	return env, initCmd
+}
+
+func compactTrimmed(items []string) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
