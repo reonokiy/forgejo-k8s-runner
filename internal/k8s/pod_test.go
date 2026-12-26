@@ -174,3 +174,37 @@ func TestBuildPodWithoutBuildKitConnector(t *testing.T) {
 		t.Fatalf("unexpected buildx setup in startup script: %s", job.Command[2])
 	}
 }
+
+func TestBuildPodWithDefaultCapAdd(t *testing.T) {
+	defaults := config.NewDefaults()
+	cfg, err := defaults.Resolve(map[string]string{
+		"default_cap_add": "CHOWN,DAC_OVERRIDE,SETUID,CHOWN",
+	}, 0)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	pod, err := BuildPod(PodBuildInput{
+		EnvID:   "fjr-caps01",
+		JobName: "apt-job",
+		Image:   "ubuntu:24.04",
+		Config:  cfg,
+	})
+	if err != nil {
+		t.Fatalf("BuildPod: %v", err)
+	}
+
+	caps := pod.Spec.Containers[0].SecurityContext.Capabilities
+	if len(caps.Drop) != 1 || caps.Drop[0] != "ALL" {
+		t.Fatalf("drop = %v, want [ALL]", caps.Drop)
+	}
+	wantAdd := []corev1.Capability{"CHOWN", "DAC_OVERRIDE", "SETUID"}
+	if len(caps.Add) != len(wantAdd) {
+		t.Fatalf("add = %v, want %v", caps.Add, wantAdd)
+	}
+	for i, w := range wantAdd {
+		if caps.Add[i] != w {
+			t.Fatalf("add[%d] = %q, want %q", i, caps.Add[i], w)
+		}
+	}
+}

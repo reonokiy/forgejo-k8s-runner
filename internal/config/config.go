@@ -38,6 +38,7 @@ type Defaults struct {
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
+	DefaultCapAdd         []string
 	BuildKitHost          string
 	BuildxBuilderName     string
 }
@@ -86,6 +87,7 @@ type PodConfig struct {
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
+	DefaultCapAdd         []string
 	BuildKitHost          string
 	BuildxBuilderName     string
 }
@@ -96,6 +98,9 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 	merged.NodeSelector = maps.Clone(d.NodeSelector)
 	if len(d.ImagePullSecrets) > 0 {
 		merged.ImagePullSecrets = append([]string(nil), d.ImagePullSecrets...)
+	}
+	if len(d.DefaultCapAdd) > 0 {
+		merged.DefaultCapAdd = append([]string(nil), d.DefaultCapAdd...)
 	}
 
 	for k, v := range opts {
@@ -190,6 +195,8 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 				return PodConfig{}, fmt.Errorf("invalid allow_cap_add %q", v)
 			}
 			merged.AllowCapAdd = b
+		case "default_cap_add":
+			merged.DefaultCapAdd = splitCSV(v)
 		case "host_users":
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -268,6 +275,7 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 		AllowPrivEscalation:   merged.AllowPrivEscalation,
 		AutomountSAToken:      merged.AutomountSAToken,
 		AllowCapAdd:           merged.AllowCapAdd,
+		DefaultCapAdd:         merged.DefaultCapAdd,
 		BuildKitHost:          merged.BuildKitHost,
 		BuildxBuilderName:     merged.BuildxBuilderName,
 	}, nil

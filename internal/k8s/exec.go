@@ -116,10 +116,13 @@ func (e *SPDYExecutor) CopyIn(ctx context.Context, namespace, pod, container, de
 	}
 
 	var stderr bytes.Buffer
+	// Use -o (--no-same-owner on GNU tar / don't restore uid:gid on BusyBox tar)
+	// so extracting archives created by a non-root runner succeeds even when
+	// CAP_CHOWN is dropped in the job container.
 	cmd := []string{
 		"/bin/sh",
 		"-ec",
-		`mkdir -p "$1" && tar -xf - -C "$1"`,
+		`mkdir -p "$1" && tar -xof - -C "$1"`,
 		"_",
 		destPath,
 	}

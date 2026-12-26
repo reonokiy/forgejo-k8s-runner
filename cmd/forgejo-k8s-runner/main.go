@@ -37,9 +37,10 @@ func main() {
 		cpuLim     = flag.String("cpu-limit", envOr("FJR_CPU_LIMIT", defaults.CPULimit), "Default CPU limit")
 		memReq     = flag.String("memory-request", envOr("FJR_MEMORY_REQUEST", defaults.MemoryRequest), "Default memory request")
 		memLim     = flag.String("memory-limit", envOr("FJR_MEMORY_LIMIT", defaults.MemoryLimit), "Default memory limit")
-		hostUsers    = flag.String("host-users", envOr("FJR_HOST_USERS", ""), "Optional PodSpec.hostUsers setting (true/false; empty leaves unset)")
-		buildkitHost = flag.String("buildkit-host", envOr("FJR_BUILDKIT_HOST", ""), "Default remote BuildKit endpoint injected into job pods (e.g. tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234)")
-		instanceID   = flag.String("instance-id", envOr("HOSTNAME", "forgejo-k8s-runner"), "Instance identifier added as a pod label")
+		hostUsers     = flag.String("host-users", envOr("FJR_HOST_USERS", ""), "Optional PodSpec.hostUsers setting (true/false; empty leaves unset)")
+		defaultCapAdd = flag.String("default-cap-add", envOr("FJR_DEFAULT_CAP_ADD", ""), "Comma-separated Linux capabilities to add to job containers after dropping ALL (e.g. CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID)")
+		buildkitHost  = flag.String("buildkit-host", envOr("FJR_BUILDKIT_HOST", ""), "Default remote BuildKit endpoint injected into job pods (e.g. tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234)")
+		instanceID    = flag.String("instance-id", envOr("HOSTNAME", "forgejo-k8s-runner"), "Instance identifier added as a pod label")
 	)
 	flag.Parse()
 
@@ -54,6 +55,13 @@ func main() {
 	defaults.MemoryRequest = *memReq
 	defaults.MemoryLimit = *memLim
 	defaults.BuildKitHost = strings.TrimSpace(*buildkitHost)
+	if raw := strings.TrimSpace(*defaultCapAdd); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				defaults.DefaultCapAdd = append(defaults.DefaultCapAdd, part)
+			}
+		}
+	}
 	if raw := strings.TrimSpace(*hostUsers); raw != "" {
 		b, err := strconv.ParseBool(raw)
 		if err != nil {

@@ -73,7 +73,7 @@ func BuildPod(in PodBuildInput) (*corev1.Pod, error) {
 	}
 
 	allowPrivEsc := in.Config.AllowPrivEscalation
-	jobCaps := buildCapabilities(in.CapAdd, in.CapDrop, in.Config.AllowCapAdd)
+	jobCaps := buildCapabilities(in.CapAdd, in.CapDrop, in.Config.AllowCapAdd, in.Config.DefaultCapAdd)
 	jobEnv, buildkitInitCmd, err := buildKitContainerSetup(in.Config.BuildKitHost, in.Config.BuildxBuilderName)
 	if err != nil {
 		return nil, err
@@ -260,7 +260,7 @@ func parseServicePort(raw string) (corev1.ContainerPort, error) {
 	}, nil
 }
 
-func buildCapabilities(capAdd, capDrop []string, allowCapAdd bool) *corev1.Capabilities {
+func buildCapabilities(capAdd, capDrop []string, allowCapAdd bool, defaultCapAdd []string) *corev1.Capabilities {
 	caps := &corev1.Capabilities{}
 	if len(capDrop) > 0 {
 		for _, c := range capDrop {
@@ -269,9 +269,24 @@ func buildCapabilities(capAdd, capDrop []string, allowCapAdd bool) *corev1.Capab
 	} else {
 		caps.Drop = []corev1.Capability{"ALL"}
 	}
-	if allowCapAdd && len(capAdd) > 0 {
+	seen := make(map[string]struct{})
+	addCap := func(c string) {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			return
+		}
+		if _, ok := seen[c]; ok {
+			return
+		}
+		seen[c] = struct{}{}
+		caps.Add = append(caps.Add, corev1.Capability(c))
+	}
+	for _, c := range defaultCapAdd {
+		addCap(c)
+	}
+	if allowCapAdd {
 		for _, c := range capAdd {
-			caps.Add = append(caps.Add, corev1.Capability(c))
+			addCap(c)
 		}
 	}
 	return caps
