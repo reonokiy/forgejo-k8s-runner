@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +92,85 @@ func TestBuildWrappedCommandAndParseEnv(t *testing.T) {
 	}
 	if _, hasPWD := parsed["PWD"]; hasPWD {
 		t.Fatalf("expected PWD to be stripped")
+	}
+}
+
+func TestBuildPodWithBuildKitConnector(t *testing.T) {
+	defaults := config.NewDefaults()
+	cfg, err := defaults.Resolve(map[string]string{
+		"buildkit_host": "tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234",
+	}, 0)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	pod, err := BuildPod(PodBuildInput{
+		EnvID:   "fjr-buildkit01",
+		JobName: "build-image",
+		Image:   "docker:cli",
+		Config:  cfg,
+	})
+	if err != nil {
+		t.Fatalf("BuildPod: %v", err)
+	}
+
+	job := pod.Spec.Containers[0]
+	envMap := make(map[string]string, len(job.Env))
+	for _, e := range job.Env {
+		envMap[e.Name] = e.Value
+	}
+
+	wantEnv := map[string]string{
+		"BUILDKIT_HOST":   "tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234",
+		"DOCKER_BUILDKIT": "1",
+		"DOCKER_CONFIG":   DockerConfigPath,
+		"BUILDX_BUILDER":  "k8s-buildkit",
+	}
+	for k, want := range wantEnv {
+		if got := envMap[k]; got != want {
+			t.Errorf("env %s = %q, want %q", k, got, want)
+		}
+	}
+
+	if len(job.Command) != 3 {
+		t.Fatalf("unexpected job command: %#v", job.Command)
+	}
+	script := job.Command[2]
+	for _, substr := range []string{
+		"/workspace/.docker/buildx/instances",
+		"/workspace/.docker/buildx/instances/k8s-buildkit",
+		"/workspace/.docker/buildx/current",
+		`"Driver":"remote"`,
+		`"Endpoint":"tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234"`,
+	} {
+		if !strings.Contains(script, substr) {
+			t.Errorf("startup script missing %q:\n%s", substr, script)
+		}
+	}
+}
+
+func TestBuildPodWithoutBuildKitConnector(t *testing.T) {
+	defaults := config.NewDefaults()
+	cfg, err := defaults.Resolve(nil, 0)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	pod, err := BuildPod(PodBuildInput{
+		EnvID:   "fjr-nobuildkit",
+		JobName: "unit-test",
+		Image:   "golang:1.27",
+		Config:  cfg,
+	})
+	if err != nil {
+		t.Fatalf("BuildPod: %v", err)
+	}
+
+	job := pod.Spec.Containers[0]
+	if len(job.Env) != 0 {
+		t.Fatalf("expected no default env vars without buildkit_host, got %+v", job.Env)
+	}
+	if strings.Contains(job.Command[2], "buildx") {
+		t.Fatalf("unexpected buildx setup in startup script: %s", job.Command[2])
 	}
 }

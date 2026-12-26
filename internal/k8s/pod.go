@@ -3,6 +3,7 @@ package k8s
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -24,6 +25,7 @@ const (
 	RootPath         = "/workspace"
 	ActPath          = "/workspace/.act"
 	ToolCachePath    = "/workspace/.toolcache"
+	DockerConfigPath = "/workspace/.docker"
 	TempPath         = "/tmp"
 )
 
@@ -72,17 +74,28 @@ func BuildPod(in PodBuildInput) (*corev1.Pod, error) {
 
 	allowPrivEsc := in.Config.AllowPrivEscalation
 	jobCaps := buildCapabilities(in.CapAdd, in.CapDrop, in.Config.AllowCapAdd)
+	jobEnv, buildkitInitCmd, err := buildKitContainerSetup(in.Config.BuildKitHost, in.Config.BuildxBuilderName)
+	if err != nil {
+		return nil, err
+	}
+
+	startupScript := fmt.Sprintf("mkdir -p %s %s %s", RootPath, ActPath, ToolCachePath)
+	if buildkitInitCmd != "" {
+		startupScript += " && " + buildkitInitCmd
+	}
+	startupScript += " && trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"
 
 	jobContainer := corev1.Container{
 		Name:            JobContainerName,
 		Image:           image,
 		ImagePullPolicy: in.Config.ImagePullPolicy,
+		Env:             jobEnv,
 		// POSIX /bin/sh keep-alive that exits immediately on SIGTERM/SIGINT and
 		// works identically on BusyBox, Alpine, Debian, and Ubuntu images.
 		Command: []string{
 			"/bin/sh",
 			"-c",
-			fmt.Sprintf("mkdir -p %s %s %s && trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done", RootPath, ActPath, ToolCachePath),
+			startupScript,
 		},
 		WorkingDir: RootPath,
 		Resources:  in.Config.Resources,
@@ -317,4 +330,86 @@ func sanitizeLabelValue(s string) string {
 		out = strings.TrimRight(out[:63], "-")
 	}
 	return out
+}
+
+type buildxNodeGroup struct {
+	Name    string       `json:"Name"`
+	Driver  string       `json:"Driver"`
+	Nodes   []buildxNode `json:"Nodes"`
+	Dynamic bool         `json:"Dynamic"`
+}
+
+type buildxNode struct {
+	Name       string            `json:"Name"`
+	Endpoint   string            `json:"Endpoint"`
+	Platforms  []string          `json:"Platforms"`
+	Flags      []string          `json:"Flags"`
+	ConfigFile string            `json:"ConfigFile"`
+	DriverOpts map[string]string `json:"DriverOpts"`
+}
+
+type buildxCurrent struct {
+	Key    string `json:"Key"`
+	Name   string `json:"Name"`
+	Global bool   `json:"Global"`
+}
+
+// buildKitContainerSetup returns default env vars and a POSIX /bin/sh snippet that
+// pre-populates a writable Docker Buildx remote builder pointing to buildkitHost.
+// Both `buildctl` (via BUILDKIT_HOST) and `docker buildx` (via DOCKER_CONFIG +
+// BUILDX_BUILDER) work out of the box without a local Docker daemon or privileges.
+func buildKitContainerSetup(buildkitHost, builderName string) ([]corev1.EnvVar, string, error) {
+	host := strings.TrimSpace(buildkitHost)
+	if host == "" {
+		return nil, "", nil
+	}
+	name := sanitizeDNS1123(builderName)
+	if name == "" {
+		name = "k8s-buildkit"
+	}
+
+	instanceBytes, err := json.Marshal(buildxNodeGroup{
+		Name:   name,
+		Driver: "remote",
+		Nodes: []buildxNode{
+			{
+				Name:     name + "0",
+				Endpoint: host,
+			},
+		},
+		Dynamic: false,
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal buildx instance config: %w", err)
+	}
+
+	currentBytes, err := json.Marshal(buildxCurrent{
+		Key:    "",
+		Name:   name,
+		Global: true,
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal buildx current config: %w", err)
+	}
+
+	env := []corev1.EnvVar{
+		{Name: "BUILDKIT_HOST", Value: host},
+		{Name: "DOCKER_BUILDKIT", Value: "1"},
+		{Name: "DOCKER_CONFIG", Value: DockerConfigPath},
+		{Name: "BUILDX_BUILDER", Value: name},
+	}
+
+	instancesDir := DockerConfigPath + "/buildx/instances"
+	instanceFile := instancesDir + "/" + name
+	currentFile := DockerConfigPath + "/buildx/current"
+
+	initCmd := fmt.Sprintf(
+		"mkdir -p %s && printf '%%s\\n' %s > %s && printf '%%s\\n' %s > %s",
+		ShellQuote(instancesDir),
+		ShellQuote(string(instanceBytes)),
+		ShellQuote(instanceFile),
+		ShellQuote(string(currentBytes)),
+		ShellQuote(currentFile),
+	)
+	return env, initCmd, nil
 }

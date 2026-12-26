@@ -38,6 +38,8 @@ type Defaults struct {
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
+	BuildKitHost          string
+	BuildxBuilderName     string
 }
 
 // NewDefaults returns opinionated, Kubernetes-native defaults suitable for restricted clusters.
@@ -58,6 +60,7 @@ func NewDefaults() Defaults {
 		AllowPrivEscalation:   false,
 		AutomountSAToken:      false,
 		AllowCapAdd:           false,
+		BuildxBuilderName:     "k8s-buildkit",
 	}
 }
 
@@ -83,6 +86,8 @@ type PodConfig struct {
 	AllowPrivEscalation   bool
 	AutomountSAToken      bool
 	AllowCapAdd           bool
+	BuildKitHost          string
+	BuildxBuilderName     string
 }
 
 // Resolve merges Defaults with per-label backend_options and an optional environment timeout.
@@ -191,6 +196,12 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 				return PodConfig{}, fmt.Errorf("invalid host_users %q", v)
 			}
 			merged.HostUsers = &b
+		case "buildkit_host":
+			merged.BuildKitHost = v
+		case "buildx_builder_name":
+			if v != "" {
+				merged.BuildxBuilderName = v
+			}
 		}
 	}
 
@@ -257,6 +268,8 @@ func (d Defaults) Resolve(opts map[string]string, envTimeout time.Duration) (Pod
 		AllowPrivEscalation:   merged.AllowPrivEscalation,
 		AutomountSAToken:      merged.AutomountSAToken,
 		AllowCapAdd:           merged.AllowCapAdd,
+		BuildKitHost:          merged.BuildKitHost,
+		BuildxBuilderName:     merged.BuildxBuilderName,
 	}, nil
 }
 

@@ -50,6 +50,14 @@ Server-wide defaults can be set via CLI flags (`--namespace`, `--cpu-limit`, etc
 | `allow_privilege_escalation` | `false` | Job container `allowPrivilegeEscalation` |
 | `automount_service_account_token` | `false` | Whether to mount a Kubernetes SA token in job Pods |
 | `allow_cap_add` | `false` | Whether to honor `cap_add` from `CreateRequest` |
+| `buildkit_host` | `""` | Remote BuildKit endpoint (e.g. `tcp://buildkitd.forgejo-ci-buildkit.svc.cluster.local:1234`); automatically configures `BUILDKIT_HOST`, `DOCKER_BUILDKIT=1`, writable `DOCKER_CONFIG=/workspace/.docker`, and a default `remote` Docker Buildx builder in every job Pod |
+| `buildx_builder_name` | `k8s-buildkit` | Name of the pre-configured remote Docker Buildx builder when `buildkit_host` is set |
+
+### Building Docker / OCI Images (Remote Rootless BuildKit)
+
+[`deploy/kubernetes/buildkit.yaml`](deploy/kubernetes/buildkit.yaml) deploys a standalone rootless `moby/buildkit:rootless` service in an isolated `forgejo-ci-buildkit` namespace (keeping `forgejo-ci` at `restricted` PSS and `forgejo-ci-jobs` at `baseline` PSS, with NetworkPolicies allowing only CI job Pods to reach TCP `1234`).
+
+When `--buildkit-host` / `buildkit_host` is configured, every job Pod starts with `BUILDKIT_HOST`, `DOCKER_BUILDKIT=1`, `DOCKER_CONFIG=/workspace/.docker`, `BUILDX_BUILDER=k8s-buildkit`, and a pre-populated `remote` Buildx builder in `/workspace/.docker/buildx/`. Workflows can immediately run `docker buildx build --push ...` or `buildctl build ...` (and `docker login` writes to the writable `/workspace/.docker/config.json`) without DinD or privileged job Pods.
 
 ## AWS EC2 Bare-VM Plugin (`forgejo-aws-runner` + `forgejo-vm-agent`)
 
