@@ -74,13 +74,21 @@ func TestBuildPodWithServicesAndOptions(t *testing.T) {
 
 func TestBuildWrappedCommandAndParseEnv(t *testing.T) {
 	argv := BuildWrappedCommand("/workspace/repo", map[string]string{
-		"FOO":   "bar'baz",
-		"EMPTY": "",
-		"1BAD":  "ignored",
+		"FOO":            "bar'baz",
+		"EMPTY":          "",
+		"INPUT_NO-CACHE": "false",
+		"-BADFLAG":       "ignored",
+		"BAD=NAME":       "ignored",
 	}, []string{"go", "test", "./..."})
 
 	if len(argv) != 7 || argv[0] != "/bin/sh" || argv[1] != "-c" || argv[3] != "_" {
 		t.Fatalf("unexpected wrapped argv: %#v", argv)
+	}
+	if !strings.Contains(argv[2], "exec env ") || !strings.Contains(argv[2], "'INPUT_NO-CACHE=false'") {
+		t.Fatalf("expected exec env with hyphenated INPUT_NO-CACHE, got: %s", argv[2])
+	}
+	if strings.Contains(argv[2], "-BADFLAG") || strings.Contains(argv[2], "BAD=NAME") {
+		t.Fatalf("expected invalid env names to be filtered, got: %s", argv[2])
 	}
 	if argv[4] != "go" || argv[5] != "test" || argv[6] != "./..." {
 		t.Fatalf("command args altered: %#v", argv[4:])

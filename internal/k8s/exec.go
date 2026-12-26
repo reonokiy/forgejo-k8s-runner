@@ -207,16 +207,19 @@ func BuildWrappedCommand(workdir string, env map[string]string, command []string
 			}
 		}
 		sort.Strings(keys)
-		for _, k := range keys {
-			script.WriteString("export ")
-			script.WriteString(k)
-			script.WriteByte('=')
-			script.WriteString(ShellQuote(env[k]))
-			script.WriteString("; ")
+		if len(keys) > 0 {
+			script.WriteString("exec env ")
+			for _, k := range keys {
+				script.WriteString(ShellQuote(k + "=" + env[k]))
+				script.WriteByte(' ')
+			}
+			script.WriteString(`"$@"`)
+		} else {
+			script.WriteString(`exec "$@"`)
 		}
+	} else {
+		script.WriteString(`exec "$@"`)
 	}
-
-	script.WriteString(`exec "$@"`)
 
 	argv := make([]string, 0, 4+len(command))
 	argv = append(argv, "/bin/sh", "-c", script.String(), "_")
@@ -259,17 +262,11 @@ func ParseEnvOutput(raw []byte) map[string]string {
 }
 
 func isValidEnvName(name string) bool {
-	if name == "" {
+	if name == "" || name[0] == '-' {
 		return false
 	}
 	for i := 0; i < len(name); i++ {
-		c := name[i]
-		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
-		isDigit := c >= '0' && c <= '9'
-		if i == 0 && !isLetter {
-			return false
-		}
-		if !isLetter && !isDigit {
+		if name[i] == '=' || name[i] == 0 {
 			return false
 		}
 	}
